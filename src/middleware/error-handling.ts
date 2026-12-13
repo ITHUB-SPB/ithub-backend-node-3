@@ -1,16 +1,15 @@
 import type { Request, Response, NextFunction } from "express"
 import { treeifyError, ZodError } from "zod"
 import type { ErrorWithCode } from "../types.js"
+import { formatError } from "./format-result.js"
 
-export default function (error: ErrorWithCode, _: Request, response: Response, next: NextFunction): void {
+export default function (error: ErrorWithCode, _: Request, response: Response, _next: NextFunction): void {
     console.error(error)
 
-    if (error instanceof ZodError) {
-        response.status(422).json({
-            success: false,
-            error: treeifyError(error)
-        })
+    if (response.headersSent) return;
 
+    if (error instanceof ZodError) {
+        formatError(response, "Ошибка валидации", 422, treeifyError(error))
         return
     }
 
@@ -18,10 +17,6 @@ export default function (error: ErrorWithCode, _: Request, response: Response, n
         console.error(error.stack)
     }
 
-    response.status(Number(error.code || "400")).json({
-        success: false,
-        error: error.message
-    })
-
-    next()
+    const code = error.code ? Number(error.code) : 400;
+    formatError(response, error.message, code)
 }

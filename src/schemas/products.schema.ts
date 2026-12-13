@@ -1,42 +1,61 @@
 import * as z from "zod"
 import { metaSchema } from "./common.schema.js"
 
+const categoryEnum = z.enum(['electronics', 'clothing', 'food', 'other'])
+
 export const createProductInputSchema = z.object({
-    body: z.strictObject({
+    body: z.object({
         name: z.string().min(2).max(100),
-        price: z.number().positive(),
-        category: z.literal(['electronics', 'clothing', 'food', 'other']),
-        description: z.nullable(z.string().max(500)),
-        imageUrl: z.nullable(z.url()),
+        price: z.coerce.number().positive(),
+        category: categoryEnum,
+        description: z.string().max(500).optional(),
+        imageUrl: z.string().optional(),
     }),
     headers: z.looseObject({
-        Authorization: z.email()
+        authorization: z.string().email("Некорректный email в Authorization").optional() 
+        // optional(), потому что мы хотим, чтобы если его нет, срабатывала наша проверка прав, а не Zod
+    }),
+})
+
+export const updateProductInputSchema = z.object({
+    body: z.object({
+        name: z.string().min(2).max(100).optional(),
+        price: z.coerce.number().positive().optional(),
+        category: categoryEnum.optional(),
+        description: z.string().max(500).optional(),
+        imageUrl: z.string().optional(),
+    }),
+    params: z.object({
+        id: z.coerce.number().int().positive()
+    }),
+    headers: z.looseObject({
+        authorization: z.string().email("Некорректный email в Authorization").optional()
+    })
+})
+
+export const getProductsInputSchema = z.object({
+    query: z.object({
+        category: categoryEnum.optional(),
+        minPrice: z.coerce.number().optional(),
+        maxPrice: z.coerce.number().optional(),
+        page: z.coerce.number().int().positive().default(1),
+        limit: z.coerce.number().int().positive().default(10)
     }),
 })
 
 export const productSchema = z.object({
-    id: z.number().positive().int(),
+    id: z.number().int().positive(),
     name: z.string().min(2).max(100),
     price: z.number().positive(),
-    category: z.literal(['electronics', 'clothing', 'food', 'other']),
-    description: z.nullable(z.string().max(500)),
-    imageUrl: z.nullable(z.url()),
+    category: categoryEnum,
+    description: z.string().max(500).nullable(),
+    imageUrl: z.string().nullable(),
     archived: z.boolean(),
-    accountEmail: z.email(),
+    accountEmail: z.string().email(),
     createdAt: z.date()
 })
 
 export const getProductOutputSchema = productSchema
-
-export const getProductsInputSchema = z.object({
-    query: z.object({
-        category: z.optional(z.literal(['electronics', 'clothing', 'food', 'other'])),
-        minPrice: z.optional(z.number().positive()).default(-Number.MAX_SAFE_INTEGER),
-        maxPrice: z.optional(z.number().positive()).default(Number.MAX_SAFE_INTEGER),
-        page: z.optional(z.number().positive().int()).default(1),
-        limit: z.optional(z.number().positive().int()).default(10)
-    }),
-})
 
 export const getProductsOutputSchema = z.array(productSchema)
 

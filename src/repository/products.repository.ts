@@ -1,123 +1,169 @@
 import * as z from 'zod'
 import { prisma } from '../prisma.js'
-
 import { ProductsRepository } from "./abstract.js";
-import { productSchema, createProductInputSchema, getProductOutputSchema, getProductsInputSchema, getProductsWithMetaOutputSchema } from '../schemas/products.schema.js'
-import { products } from "../data.js";
+import { productSchema, createProductInputSchema, getProductOutputSchema, getProductsInputSchema, getProductsWithMetaOutputSchema, updateProductInputSchema } from '../schemas/products.schema.js'
+import type { ErrorWithCode } from '../types.js';
 
 type Product = z.output<typeof productSchema>
 
 class ProductsRepositorySqlite extends ProductsRepository<false> {
     override async add(record: z.output<typeof createProductInputSchema>): Promise<z.output<typeof getProductOutputSchema>> {
-        try {
-            const createdRecord = await prisma.product.create({
-                data: record.body,
-            })
-
-            return createdRecord
-        } catch (error) {
-            throw error
-        }
+        return await prisma.product.create({
+            data: {
+                name: record.body.name,
+                price: record.body.price,
+                category: record.body.category,
+                description: record.body.description ?? null,
+                imageUrl: record.body.imageUrl ?? null,
+                accountEmail: record.headers['authorization'] as string,
+            },
+        }) as unknown as Product
     }
 
-    override getAll(input: z.output<typeof getProductsInputSchema>): Promise<z.output<typeof getProductsWithMetaOutputSchema>> {
-        return Promise.resolve({
-            data: [
-                {
-                    id: 1,
-                    name: "bloose",
-                    category: "clothing",
-                    description: "xl",
-                    price: 4200,
-                    imageUrl: null,
-                    accountEmail: "test@example.com",
-                    archived: false,
-                    createdAt: new Date(2022, 8, 10)
+    override async getAll(input: z.output<typeof getProductsInputSchema>): Promise<z.output<typeof getProductsWithMetaOutputSchema>> {
+        const { category, minPrice, maxPrice, page, limit } = input.query;
+
+        const where = {
+            ...(category ? { category } : {}),
+            ...(minPrice !== undefined || maxPrice !== undefined
+                ? {
+                    price: {
+                        ...(minPrice !== undefined ? { gte: minPrice } : {}),
+                        ...(maxPrice !== undefined ? { lte: maxPrice } : {}),
+                    },
                 }
-            ],
-            meta: {
-                limit: 10,
-                page: 1,
-                pages: 1,
-                total: 1
-            }
-        })
+                : {}),
+        };
+
+        const total = await prisma.product.count({ where });
+        const pages = Math.ceil(total / limit);
+
+        const data = await prisma.product.findMany({
+            where,
+            skip: (page - 1) * limit,
+            take: limit,
+            orderBy: { createdAt: 'desc' },
+        });
+
+        return {
+            data: data as unknown as Product[],
+            meta: { total, page, limit, pages },
+        };
     }
 
-    override async getOne(id: number | string): Promise<z.output<typeof getProductOutputSchema>> {
-        return Promise.resolve({
-            id: 1,
-            name: "bloose",
-            category: "clothing",
-            description: "xl",
-            price: 4200,
-            imageUrl: null,
-            accountEmail: "test@example.com",
-            archived: false,
-            createdAt: new Date(2022, 8, 10),
-            email: "test@example.com"
-        })
+    override async getOne(id: number | string): Promise<z.output<typeof getProductOutputSchema> | undefined> {
+        const product = await prisma.product.findUnique({
+            where: { id: Number(id) },
+        });
+
+        if (!product) return undefined;
+        return product as unknown as Product;
+    }
+
+    override async update(id: number | string, newRecord: z.output<typeof updateProductInputSchema>): Promise<z.output<typeof getProductOutputSchema>> {
+        const existing = await prisma.product.findUnique({ where: { id: Number(id) } });
+        if (!existing) throw new Error('Product not found');
+
+        if (existing.accountEmail !== newRecord.headers['authorization']) {
+            const error = new Error('Forbidden') as ErrorWithCode;
+            error.code = '403';
+            throw error;
+        }
+
+        const updateData: Record<string, string | number | null> = {};
+        const { name, price, category, description, imageUrl } = newRecord.body;
+        
+        if (name !== undefined) updateData['name'] = name;
+        if (price !== undefined) updateData['price'] = price;
+        if (category !== undefined) updateData['category'] = category;
+        if (description !== undefined) updateData['description'] = description;
+        if (imageUrl !== undefined) updateData['imageUrl'] = imageUrl;
+
+        return await prisma.product.update({
+            where: { id: Number(id) },
+            data: updateData,
+        }) as unknown as Product;
     }
 
     override async delete(id: number | string): Promise<void> {
-        return
+        await prisma.product.delete({
+            where: { id: Number(id) },
+        });
     }
 }
 
 class ProductsRepositoryMemory extends ProductsRepository<true> {
-    private products: Product[];
-
-    constructor() {
-        super()
-        this.products = products;
-    }
+    private products: Product[] = [];
 
     override getAll(input: z.output<typeof getProductsInputSchema>): z.output<typeof getProductsWithMetaOutputSchema> {
+        const { category, minPrice, maxPrice, page, limit } = input.query;
+
         const filteredData = this.products.filter((product) => {
-            if (product.category && product.category !== input.query.category) {
-                return false
-            }
-            return product.price >= input.query.minPrice && product.price <= input.query.maxPrice
-        })
+            if (category && product.category !== category) return false;
+            if (minPrice !== undefined && product.price < minPrice) return false;
+            if (maxPrice !== undefined && product.price > maxPrice) return false;
+            return true;
+        });
 
-        const paginatedData = filteredData.slice((input.query.page - 1) * input.query.limit, input.query.page * input.query.limit)
+        const total = filteredData.length;
+        const paginatedData = filteredData.slice((page - 1) * limit, page * limit);
 
-        const meta = {
-            total: this.products.length,
-            page: input.query.page,
-            limit: input.query.limit,
-            pages: Math.ceil(this.products.length / input.query.limit),
-        } as const;
-
-        return { data: paginatedData, meta }
+        return {
+            data: paginatedData,
+            meta: { total, page, limit, pages: Math.ceil(total / limit) }
+        };
     }
 
-    override getOne(id: number | string): z.output<typeof getProductOutputSchema> {
-        const record = this.products.find(product => product.id === id)
+    override getOne(id: number | string): Product | undefined {
+        return this.products.find(product => product.id === Number(id));
+    }
 
-        if (!record) {
-            throw new Error('Record not found')
+    override add(record: z.output<typeof createProductInputSchema>): Product {
+        const lastId = this.products.at(-1)?.id ?? 0;
+        const newProduct: Product = {
+            id: lastId + 1,
+            name: record.body.name,
+            price: record.body.price,
+            category: record.body.category,
+            description: record.body.description ?? null,
+            imageUrl: record.body.imageUrl ?? null,
+            archived: false,
+            accountEmail: record.headers['authorization'] as string,
+            createdAt: new Date(),
+        };
+        this.products.push(newProduct);
+        return newProduct;
+    }
+
+    override update(id: number | string, newRecord: z.output<typeof updateProductInputSchema>): Product {
+        const index = this.products.findIndex(p => p.id === Number(id));
+        if (index === -1) throw new Error('Record not found');
+        const existing = this.products[index]!;
+        if (existing.accountEmail !== newRecord.headers['authorization']) {
+            const error = new Error('Forbidden') as ErrorWithCode;
+            error.code = '403';
+            throw error;
         }
 
-        return record
+        const updated: Product = {
+            ...existing,
+            ...(newRecord.body.name ? { name: newRecord.body.name } : {}),
+            ...(newRecord.body.price ? { price: newRecord.body.price } : {}),
+            ...(newRecord.body.category ? { category: newRecord.body.category } : {}),
+            ...(newRecord.body.description !== undefined ? { description: newRecord.body.description } : {}),
+            ...(newRecord.body.imageUrl !== undefined ? { imageUrl: newRecord.body.imageUrl } : {}),
+        };
+        this.products[index] = updated;
+        return updated;
     }
 
-    override add(record: z.output<typeof createProductInputSchema>): z.output<typeof getProductOutputSchema> {
-        const lastId = this.products.at(-1)?.id ?? 0
-        this.products.push({ ...record.body, id: lastId + 1, archived: false, accountEmail: record.headers.Authorization, createdAt: new Date() })
-
-        return this.products.at(-1)!
-    }
-
-    override delete(id: number): void {
-        const recordIndex = this.products.findIndex(product => product.id === id)
-
-        if (recordIndex === -1) {
-            throw new Error('Record not found')
-        }
-
-        this.products.splice(recordIndex, 1)
+    override delete(id: number | string): void {
+        const index = this.products.findIndex(p => p.id === Number(id));
+        if (index === -1) throw new Error('Record not found');
+        this.products.splice(index, 1);
     }
 }
 
-export const productsRepository = !process.env['DATABASE_URL'] ? new ProductsRepositoryMemory() : new ProductsRepositorySqlite()
+export const productsRepository = !process.env['DATABASE_URL'] 
+    ? new ProductsRepositoryMemory() 
+    : new ProductsRepositorySqlite();

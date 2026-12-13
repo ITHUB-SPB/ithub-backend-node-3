@@ -1,14 +1,11 @@
 import { type Response } from "express"
 
-type SuccessCode = `2${number}${number}`
-type ErrorCode = `${4 | 5}${number}${number}`
-
 export function formatSuccess(
     response: Response,
-    data: { [k: string]: object },
-    code: SuccessCode
+    data: unknown,
+    code: number = 200
 ) {
-    response.status(Number(code)).json({
+    response.status(code).json({
         success: true,
         data
     })
@@ -17,10 +14,10 @@ export function formatSuccess(
 export function formatError(
     response: Response,
     message: string,
-    code: ErrorCode = "400",
+    code: number = 400,
     details: object = {}
 ) {
-    response.status(Number(code)).json({
+    response.status(code).json({
         success: false,
         error: message,
         details
