@@ -7,12 +7,12 @@ export default function (request: Request, response: Response, next: NextFunctio
         url: request.url,
         params: request.params,
         queryParams: request.query ?? {},
-        body: JSON.parse(request.body ?? "{}")
+        body: request.is('multipart/form-data') ? '[multipart]' : (request.body ?? {}),
     }
 
     response.on('end', () => {
         const duration = Date.now() - startTime
-        console.info(`[${duration.toFixed(3)} ms]: ${info}`)
+        console.info(`[${duration.toFixed(3)} ms]: ${JSON.stringify(info)}`)
     })
 
     next()
