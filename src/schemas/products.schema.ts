@@ -1,68 +1,36 @@
-import * as z from "zod"
-import { metaSchema } from "./common.schema.js"
+import { z } from 'zod'
+import { Category } from '../../generated/prisma/enums.js'
 
-export const categorySchema = z.enum(['electronics', 'clothing', 'food', 'other'])
+const category = z.enum(Category)
+const positiveInt = z.coerce.number().int().positive().max(2147483647)
+const price = z.string().trim().min(1).transform(Number).pipe(z.number().nonnegative())
 
-export const productSchema = z.object({
-    id: z.number().positive().int(),
-    name: z.string().min(2).max(100),
-    price: z.number().positive(),
-    category: categorySchema,
-    description: z.nullable(z.string().max(500)),
-    imageUrl: z.nullable(z.string().min(1)),
-    archived: z.boolean(),
-    accountEmail: z.email(),
-    createdAt: z.date(),
+export const getManyProductsInputSchema = z.object({
+  query: z.object({
+    category: category.optional(),
+    minPrice: price.default(0),
+    maxPrice: price.default(Number.MAX_VALUE),
+    page: positiveInt.default(1),
+    limit: positiveInt.default(10)
+  }).refine(q => q.minPrice <= q.maxPrice, 'Минимальная цена выше максимальной')
 })
 
-export const getProductOutputSchema = productSchema
+export const productParams = z.object({ id: positiveInt })
 
-export const getProductsInputSchema = z.object({
-    query: z.object({
-        category: z.optional(categorySchema),
-        minPrice: z.optional(z.coerce.number().positive()).default(-Number.MAX_SAFE_INTEGER),
-        maxPrice: z.optional(z.coerce.number().positive()).default(Number.MAX_SAFE_INTEGER),
-        page: z.optional(z.coerce.number().positive().int()).default(1),
-        limit: z.optional(z.coerce.number().positive().int()).default(10),
-    }),
-})
-
-export const getProductsOutputSchema = z.array(productSchema)
-
-export const getProductsWithMetaOutputSchema = z.object({
-    data: getProductsOutputSchema,
-    meta: metaSchema,
+const fields = z.strictObject({
+  name: z.string().trim().min(2).max(100),
+  price: price.refine(value => value > 0, 'Цена должна быть больше нуля'),
+  category,
+  description: z.string().max(500).optional()
 })
 
 export const createProductInputSchema = z.object({
-    body: z.strictObject({
-        name: z.string().min(2).max(100),
-        price: z.coerce.number().positive(),
-        category: categorySchema,
-        description: z.optional(z.string().max(500)),
-        imageUrl: z.optional(z.nullable(z.string().min(1))),
-    }),
-    headers: z.looseObject({
-        authorization: z.email(),
-    }),
+  headers: z.object({ authorization: z.string().trim().min(3).toLowerCase().pipe(z.email()) }),
+  body: fields
 })
 
-export const updateProductInputSchema = z.object({
-    params: z.object({
-        id: z.coerce.number().positive().int(),
-    }),
-    body: z.strictObject({
-        name: z.optional(z.string().min(2).max(100)),
-        price: z.optional(z.coerce.number().positive()),
-        category: z.optional(categorySchema),
-        description: z.optional(z.string().max(500)),
-        imageUrl: z.optional(z.nullable(z.string().min(1))),
-    }),
-    headers: z.looseObject({
-        authorization: z.email(),
-    }),
-})
-
-export type CreateProductInput = z.output<typeof createProductInputSchema>
-export type UpdateProductInput = z.output<typeof updateProductInputSchema>
-export type GetProductsInput = z.output<typeof getProductsInputSchema>
+export const updateProductInputSchema = createProductInputSchema.extend({
+  params: productParams,
+  body: fields.partial(),
+  file: z.unknown().optional()
+}).refine(input => input.file || Object.keys(input.body).length, 'Нет данных для обновления')

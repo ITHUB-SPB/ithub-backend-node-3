@@ -1,82 +1,44 @@
-import { Router, type Request, type Response, type NextFunction } from "express"
-import * as z from 'zod'
+import { Router } from 'express'
+import { prisma } from '../prisma.js'
+import { getProduct, listProducts } from '../repository/products.repository.js'
+import { createProductInputSchema, getManyProductsInputSchema, productParams, updateProductInputSchema } from '../schemas/products.schema.js'
+import { uploadProductImage, withImage } from '../middleware/upload.js'
+import { ApiError } from '../middleware/error-handling.js'
 
-import { productsRepository } from "../repository/products.repository.js"
-import { formatSuccess } from "../middleware/format-result.js"
-import {
-    getProductsInputSchema,
-    getProductsWithMetaOutputSchema,
-    getProductOutputSchema,
-    createProductInputSchema,
-    updateProductInputSchema,
-} from '../schemas/products.schema.js'
-import { uploadProductImage } from "../middleware/upload.js"
-import type { ErrorWithCode } from "../types.js"
+export const productsRouter: Router = Router()
 
-export const productsRouter = Router()
-
-function fileToUrl(request: Request): string | null {
-    if (!request.file) return null
-    return `/static/${request.file.filename}`
-}
-
-productsRouter.get('/', async (request: Request, response: Response) => {
-    const input = z.parse(getProductsInputSchema, { query: request.query })
-    const { data, meta } = await productsRepository.getAll(input)
-    const responseData = getProductsWithMetaOutputSchema.parse({ data, meta })
-    formatSuccess(response, responseData, "200")
+productsRouter.get('/', async (req, res) => {
+  const { query } = getManyProductsInputSchema.parse(req)
+  res.json({ success: true, ...await listProducts(query) })
 })
 
-productsRouter.get('/:id', async (request: Request, response: Response) => {
-    const id = z.coerce.number().positive().int().parse(request.params['id'])
-    const product = await productsRepository.getOne(id)
-    formatSuccess(response, { product: getProductOutputSchema.parse(product) }, "200")
+productsRouter.get('/:id', async (req, res) => {
+  const { id } = productParams.parse(req.params)
+  res.json({ success: true, data: await getProduct(id) })
 })
 
-productsRouter.post(
-    '/',
-    uploadProductImage,
-    async (request: Request, response: Response) => {
-        const imageUrl = fileToUrl(request)
-        const body = {
-            ...request.body,
-            ...(imageUrl ? { imageUrl } : {}),
-        }
+productsRouter.post('/', uploadProductImage, async (req, res) => {
+  const { body, headers } = createProductInputSchema.parse(req)
+  const data = await withImage(req.file, imageUrl => prisma.product.create({
+    data: { ...body, description: body.description ?? null, accountEmail: headers.authorization, imageUrl: imageUrl ?? null }
+  }))
+  res.status(201).json({ success: true, data })
+})
 
-        const input = z.parse(createProductInputSchema, {
-            body,
-            headers: request.headers,
-        })
+productsRouter.patch('/:id', uploadProductImage, async (req, res) => {
+  const { body, headers, params } = updateProductInputSchema.parse(req)
+  const product = await getProduct(params.id)
+  if (product.accountEmail !== headers.authorization) throw new ApiError(403, 'Это чужой товар')
 
-        const created = await productsRepository.add(input)
-        formatSuccess(response, { product: getProductOutputSchema.parse(created) }, "201")
-    },
-)
-
-productsRouter.patch(
-    '/:id',
-    uploadProductImage,
-    async (request: Request, response: Response) => {
-        const imageUrl = fileToUrl(request)
-        const body = {
-            ...request.body,
-            ...(imageUrl ? { imageUrl } : {}),
-        }
-
-        const input = z.parse(updateProductInputSchema, {
-            params: request.params,
-            body,
-            headers: request.headers,
-        })
-
-        const updated = await productsRepository.update(input.params.id, input)
-        formatSuccess(response, { product: getProductOutputSchema.parse(updated) }, "200")
-    },
-)
-
-productsRouter.use((error: ErrorWithCode, _req: Request, _res: Response, next: NextFunction) => {
-    if (error.name === 'MulterError') {
-        error.code = "400"
+  const data = await withImage(req.file, imageUrl => prisma.product.update({
+    where: { id: params.id, accountEmail: headers.authorization },
+    data: {
+      ...(body.name && { name: body.name }),
+      ...(body.price && { price: body.price }),
+      ...(body.category && { category: body.category }),
+      ...(body.description !== undefined && { description: body.description }),
+      ...(imageUrl && { imageUrl })
     }
-    next(error)
+  }))
+  res.json({ success: true, data })
 })
