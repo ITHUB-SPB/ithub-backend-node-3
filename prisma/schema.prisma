@@ -1,5 +1,5 @@
 generator client {
-  provider = "prisma-client"
+  provider = "prisma-client-js"
   output   = "../generated/prisma"
 }
 
@@ -7,21 +7,14 @@ datasource db {
   provider = "sqlite"
 }
 
-enum Category {
-  electronics
-  clothing
-  food
-  other
-}
-
 model Product {
   id           Int      @id @default(autoincrement())
   name         String
   price        Float
-  category     Category
+  category     String
   description  String?
   imageUrl     String?
   archived     Boolean  @default(false)
   createdAt    DateTime @default(now())
-  accountEmail String   @unique
+  accountEmail String
 }
