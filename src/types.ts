@@ -1,13 +1,27 @@
-import * as z from 'zod'
-import { metaSchema } from "./schemas/common.schema.js";
+export type Category = "electronics" | "clothing" | "food" | "other";
 
-export type ErrorWithCode = Error & { code?: `${4 | 5}${number}${number}` }
-
-export type BaseEntity = {
-    id: string | number;
+export interface ProductDTO {
+  id: number;
+  name: string;
+  price: number;
+  category: Category;
+  description?: string;
+  imageUrl?: string;
+  archived: boolean;
+  createdAt: string;
+  accountEmail: string;
 }
 
-export type DataWithMeta<T> = {
-    data: Partial<T>[],
-    meta: z.infer<typeof metaSchema>
+export type ErrorWithCode = Error & { code?: string | number };
+
+export interface BaseEntity {
+  id: number;
+}
+
+export interface DataWithMeta<T> {
+  data: T[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
 }

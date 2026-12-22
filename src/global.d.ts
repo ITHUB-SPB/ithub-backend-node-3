@@ -1,10 +1,12 @@
+import type { Multer } from "multer";
+
 declare global {
-    namespace NodeJS {
-        interface ProcessEnv {
-            DEBUG: boolean
-            DATABASE_URL?: string
-        }
+  namespace Express {
+    interface Request {
+      userEmail?: string;
+      file?: Multer.File;
     }
+  }
 }
 
-export { }
+export {};

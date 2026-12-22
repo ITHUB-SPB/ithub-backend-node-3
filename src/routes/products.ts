@@ -1,82 +1,121 @@
-import { Router, type Request, type Response, type NextFunction } from "express"
-import * as z from 'zod'
-
-import { productsRepository } from "../repository/products.repository.js"
-import { formatSuccess } from "../middleware/format-result.js"
+import { Router } from "express";
+import type { Request } from "express";
+import { productsRepository } from "../repository/products.repository.js";
+import validate from "../middleware/validate.js";
+import { upload } from "../middleware/upload.js";
 import {
-    getProductsInputSchema,
-    getProductsWithMetaOutputSchema,
-    getProductOutputSchema,
-    createProductInputSchema,
-    updateProductInputSchema,
-} from '../schemas/products.schema.js'
-import { uploadProductImage } from "../middleware/upload.js"
-import type { ErrorWithCode } from "../types.js"
+  getManyProductsInputSchema,
+  createProductInputSchema,
+  updateProductInputSchema,
+} from "../schemas/products.schema.js";
+import { formatSuccess, formatError } from "../middleware/format-result.js";
 
-export const productsRouter = Router()
+export const productsRouter = Router();
 
-function fileToUrl(request: Request): string | null {
-    if (!request.file) return null
-    return `/static/${request.file.filename}`
-}
+productsRouter.get(
+  "/",
+  validate(getManyProductsInputSchema, "query"),
+  async (request, response) => {
+    const q = (request as Request & {
+      validatedQuery: {
+        category?: "electronics" | "clothing" | "food" | "other";
+        minPrice?: number;
+        maxPrice?: number;
+        page: number;
+        limit: number;
+      };
+    }).validatedQuery;
 
-productsRouter.get('/', async (request: Request, response: Response) => {
-    const input = z.parse(getProductsInputSchema, { query: request.query })
-    const { data, meta } = await productsRepository.getAll(input)
-    const responseData = getProductsWithMetaOutputSchema.parse({ data, meta })
-    formatSuccess(response, responseData, "200")
-})
+    const { data, total } = await productsRepository.findMany(q);
+    const pages = Math.ceil(total / q.limit);
 
-productsRouter.get('/:id', async (request: Request, response: Response) => {
-    const id = z.coerce.number().positive().int().parse(request.params['id'])
-    const product = await productsRepository.getOne(id)
-    formatSuccess(response, { product: getProductOutputSchema.parse(product) }, "200")
-})
+    formatSuccess(
+      response,
+      { data, total, page: q.page, limit: q.limit, pages },
+      "200",
+    );
+  },
+);
+
+productsRouter.get("/:id", async (request, response) => {
+  const id = Number(request.params["id"]);
+  if (!Number.isInteger(id) || id <= 0) {
+    formatError(response, "Invalid product id", "400");
+    return;
+  }
+
+  const product = await productsRepository.findById(id);
+  if (!product) {
+    formatError(response, "Product not found", "404");
+    return;
+  }
+
+  formatSuccess(response, product, "200");
+});
 
 productsRouter.post(
-    '/',
-    uploadProductImage,
-    async (request: Request, response: Response) => {
-        const imageUrl = fileToUrl(request)
-        const body = {
-            ...request.body,
-            ...(imageUrl ? { imageUrl } : {}),
-        }
+  "/",
+  upload.single("image"),
+  validate(createProductInputSchema, "body"),
+  async (request, response) => {
+    const body = request.body as {
+      accountEmail: string;
+      name: string;
+      price: number;
+      category: string;
+      description?: string;
+    };
 
-        const input = z.parse(createProductInputSchema, {
-            body,
-            headers: request.headers,
-        })
+    const imageUrl = request.file ? `/static/${request.file.filename}` : undefined;
 
-        const created = await productsRepository.add(input)
-        formatSuccess(response, { product: getProductOutputSchema.parse(created) }, "201")
-    },
-)
+    const product = await productsRepository.create({
+      name: body.name,
+      price: body.price,
+      category: body.category,
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(imageUrl !== undefined ? { imageUrl } : {}),
+      accountEmail: body.accountEmail,
+    });
+
+    formatSuccess(response, product, "201");
+  },
+);
 
 productsRouter.patch(
-    '/:id',
-    uploadProductImage,
-    async (request: Request, response: Response) => {
-        const imageUrl = fileToUrl(request)
-        const body = {
-            ...request.body,
-            ...(imageUrl ? { imageUrl } : {}),
-        }
+  "/:id",
+  upload.single("image"),
+  validate(updateProductInputSchema, "body"),
+  async (request, response) => {
+    const body = request.body as {
+      accountEmail: string;
+      id: number;
+      name?: string;
+      price?: number;
+      category?: string;
+      description?: string;
+    };
 
-        const input = z.parse(updateProductInputSchema, {
-            params: request.params,
-            body,
-            headers: request.headers,
-        })
-
-        const updated = await productsRepository.update(input.params.id, input)
-        formatSuccess(response, { product: getProductOutputSchema.parse(updated) }, "200")
-    },
-)
-
-productsRouter.use((error: ErrorWithCode, _req: Request, _res: Response, next: NextFunction) => {
-    if (error.name === 'MulterError') {
-        error.code = "400"
+    const existing = await productsRepository.findById(body.id);
+    if (!existing) {
+      formatError(response, "Product not found", "404");
+      return;
     }
-    next(error)
-})
+
+    if (existing.accountEmail !== body.accountEmail) {
+      formatError(response, "Forbidden", "403");
+      return;
+    }
+
+    const imageUrl = request.file ? `/static/${request.file.filename}` : undefined;
+
+    const updated = await productsRepository.update(body.id, {
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.price !== undefined ? { price: body.price } : {}),
+      ...(body.category !== undefined ? { category: body.category } : {}),
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(imageUrl !== undefined ? { imageUrl } : {}),
+    });
+
+    formatSuccess(response, updated, "200");
+  },
+);

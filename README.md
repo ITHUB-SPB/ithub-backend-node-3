@@ -73,3 +73,19 @@
 [Prisma ORM Docs](https://www.prisma.io/docs/orm/v7/prisma-client/queries/crud#read)
 
 для коммита
+результаты тестов
+ <!-- C:\Users\r.protsak\Documents\fornode\node_kt3\ithub-backend-node-3> curl.exe -X POST "http://localhost:3000/api/products" `
+>>   -H "Authorization: user@example.com" `
+>>   -F "name=Phone" `                                                                                                                                         
+>>   -F "price=999" `                                                                                                                                           -->
+<!-- >>   -F "category=electronics"                                                                                                                                 
+{"success":true,"data":{"id":2,"name":"Phone","price":999,"category":"electronics","description":null,"imageUrl":null,"archived":false,"createdAt":"2026-12-22T10:27:37.356Z","accountEmail":"user@example.com"}}
+PS C:\Users\r.protsak\Documents\fornode\node_kt3\ithub-backend-node-3> curl.exe "http://localhost:3000/api/products?category=electronics&minPrice=500&page=1&limit=10"
+{"success":true,"data":{"data":[{"id":2,"name":"Phone","price":999,"category":"electronics","description":null,"imageUrl":null,"archived":false,"createdAt":"2026-12-22T10:27:37.356Z","accountEmail":"user@example.com"}],"total":1,"page":1,"limit":10,"pages":1}}
+PS C:\Users\r.protsak\Documents\fornode\node_kt3\ithub-backend-node-3> curl.exe "http://localhost:3000/api/products/1"
+{"success":true,"data":{"id":1,"name":"bloose","price":5000,"category":"clothing","description":"new desc","imageUrl":"/static/27ec80bc-807a-4c36-b151-56da210c8a6c.png","archived":false,"createdAt":"2026-12-17T00:34:18.597Z","accountEmail":"test@example.com"}}
+PS C:\Users\r.protsak\Documents\fornode\node_kt3\ithub-backend-node-3> curl.exe -X PATCH "http://localhost:3000/api/products/1" `
+>>   -H "Authorization: user@example.com" `
+>>   -F "price=899"
+{"success":false,"error":{"message":"Forbidden"}}
+PS C:\Users\r.protsak\Documents\fornode\node_kt3\ithub-backend-node-3>  -->
